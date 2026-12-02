@@ -568,7 +568,8 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </GlassCard>
 
-      {/* Official Office QR Poster & Counter Standee */}
+      {/* Official Office QR Poster & Counter Standee (Super Admin Only) */}
+      {isSuperAdmin && (
       <GlassCard className="!p-4 space-y-3.5 border-brand-primary/40 bg-gradient-to-br from-white/70 via-white/50 to-brand-primary/5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -669,9 +670,11 @@ export const AdminDashboard: React.FC = () => {
           </Button>
         </div>
       </GlassCard>
+      )}
 
+      <div className="flex flex-col gap-4">
       {/* PDF Reports Section */}
-      <GlassCard className="!p-4 space-y-3">
+      <GlassCard className={`!p-4 space-y-3 ${isSuperAdmin ? "order-1" : "order-2"}`}>
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold text-brand-dark uppercase tracking-wider flex items-center gap-1.5">
             <FileDown className="w-4 h-4 text-brand-primary" />
@@ -776,7 +779,7 @@ export const AdminDashboard: React.FC = () => {
       </GlassCard>
 
       {/* Public Holidays & Sundays Section (Admin & Super Admin) */}
-      <GlassCard className="!p-4 space-y-3 border-teal-500/25">
+      <GlassCard className={`!p-4 space-y-3 border-teal-500/25 ${isSuperAdmin ? "order-2" : "order-1"}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-teal-500/15 text-teal-800">
@@ -939,6 +942,7 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       </GlassCard>
+      </div>
 
       {/* Super Admin Role Management Section */}
       {isSuperAdmin && (

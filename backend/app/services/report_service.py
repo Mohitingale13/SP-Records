@@ -23,6 +23,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy.orm import Session
 from app.models.user import User
 from app.models.role import Role
+from app.models.holiday import Holiday
 from app.models.attendance import AttendanceRecord, AttendanceEventType
 from app.core.timezone import format_kolkata_time, format_kolkata_datetime, utc_now
 
@@ -220,6 +221,7 @@ class ReportService:
                 "status_incomplete": fix_devanagari_i_matra("अपूर्ण"),
                 "status_not_started": fix_devanagari_i_matra("नोंद नाही"),
                 "status_absent": fix_devanagari_i_matra("गैरहजर"),
+                "status_holiday": fix_devanagari_i_matra("सुट्टी"),
                 "no_records": fix_devanagari_i_matra("या कालावधीसाठी कोणत्याही उपस्थिती नोंदी आढळल्या नाहीत."),
                 "weekly_summary_title": fix_devanagari_i_matra("साप्ताहिक कर्मचारी कामाचे तास सारांश"),
                 "monthly_summary_title": fix_devanagari_i_matra("मासिक कर्मचारी कामाचे तास सारांश"),
@@ -248,6 +250,7 @@ class ReportService:
                 "status_incomplete": "Incomplete",
                 "status_not_started": "Not Started",
                 "status_absent": "Absent",
+                "status_holiday": "Holiday",
                 "no_records": "No attendance records found for this period.",
                 "weekly_summary_title": "Weekly Staff Working Hours Summary",
                 "monthly_summary_title": "Monthly Staff Working Hours Summary",
@@ -455,6 +458,17 @@ class ReportService:
                 Paragraph("—", cell_center),
             ])
         else:
+            # Query configured holidays in period
+            holiday_rows = (
+                db.query(Holiday.holiday_date)
+                .filter(
+                    Holiday.holiday_date >= start_date,
+                    Holiday.holiday_date <= end_date,
+                )
+                .all()
+            )
+            holiday_dates = {row[0] for row in holiday_rows}
+
             # Collect unique dates that have attendance records, sorted ascending
             distinct_dates = sorted(list(set(r.event_date for r in records)))
 
@@ -514,8 +528,11 @@ class ReportService:
                             Paragraph(hours_str, cell_center_bold),
                         ])
                     else:
-                        # Employee was not present for the whole day -> display Absent
-                        status_str = f"<font color='#DC2626'><b>{L['status_absent']}</b></font>"
+                        if event_date.weekday() == 6 or event_date in holiday_dates:
+                            status_str = f"<font color='#64748B'><b>{L['status_holiday']}</b></font>"
+                        else:
+                            # Employee was not present for the whole day -> display Absent
+                            status_str = f"<font color='#DC2626'><b>{L['status_absent']}</b></font>"
                         table_rows.append([
                             Paragraph(emp_name, cell_bold),
                             Paragraph("—", cell_center),

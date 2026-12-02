@@ -5,6 +5,7 @@ from app.models.user import User
 from app.models.attendance import AttendanceRecord, AttendanceEventType
 from app.models.audit import AttendanceAuditLog, AuditAction
 from app.models.irregularity_action import IrregularityAction, IrregularityActionStatus
+from app.models.holiday import Holiday
 
 __all__ = [
     "Base",
@@ -18,4 +19,5 @@ __all__ = [
     "AuditAction",
     "IrregularityAction",
     "IrregularityActionStatus",
+    "Holiday",
 ]

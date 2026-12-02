@@ -1,4 +1,5 @@
 import uuid
+import calendar
 from typing import List, Optional, Dict, Any
 from datetime import date, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -10,6 +11,7 @@ from app.models.role import Role, RoleName
 from app.models.organization import Organization
 from app.models.attendance import AttendanceRecord, AttendanceEventType
 from app.models.audit import AttendanceAuditLog
+from app.models.holiday import Holiday
 from app.schemas.auth import AdminResetPinRequest
 from app.schemas.user import UserSchema, UserUpdateRoleRequest
 from app.schemas.attendance import (
@@ -20,6 +22,8 @@ from app.schemas.attendance import (
     AttendanceStatusSummary,
     OfficeLocationResponse,
     OfficeLocationUpdateRequest,
+    HolidayCreateRequest,
+    HolidaySchema,
 )
 from app.schemas.audit import AuditLogSchema
 from app.services.attendance_service import AttendanceService
@@ -458,6 +462,126 @@ def download_weekly_report(
     )
 
 
+@router.get("/holidays", summary="List configured public holidays and Sundays")
+def list_holidays(
+    year: Optional[int] = Query(None, ge=2020, le=2100),
+    month: Optional[int] = Query(None, ge=1, le=12),
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+):
+    """
+    Returns all custom public holidays configured by Admin/Super Admin,
+    plus all Sundays for the requested year/month (defaults to current month).
+    """
+    today = get_current_kolkata_date()
+    target_year = year or today.year
+    target_month = month or today.month
+
+    custom_rows = (
+        db.query(Holiday)
+        .filter(Holiday.organization_id == current_admin.organization_id)
+        .order_by(Holiday.holiday_date.desc())
+        .all()
+    )
+    custom_holidays = [
+        {
+            "id": str(h.id),
+            "holiday_date": h.holiday_date.isoformat(),
+            "reason": h.reason,
+            "is_sunday": h.holiday_date.weekday() == 6,
+        }
+        for h in custom_rows
+    ]
+
+    # Compute all Sundays in target_year/target_month
+    _, days_in_month = calendar.monthrange(target_year, target_month)
+    sundays = []
+    for day_num in range(1, days_in_month + 1):
+        d = date(target_year, target_month, day_num)
+        if d.weekday() == 6:
+            sundays.append({
+                "id": f"sunday-{d.isoformat()}",
+                "holiday_date": d.isoformat(),
+                "reason": "Sunday (Weekly Off)",
+                "is_sunday": True,
+            })
+
+    return {
+        "year": target_year,
+        "month": target_month,
+        "holidays": custom_holidays,
+        "sundays": sundays,
+    }
+
+
+@router.post("/holidays", response_model=HolidaySchema, summary="Add or update a public holiday")
+def create_holiday(
+    payload: HolidayCreateRequest,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+):
+    reason_clean = payload.reason.strip()
+    if not reason_clean:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Holiday reason is required.")
+
+    existing = (
+        db.query(Holiday)
+        .filter(
+            Holiday.organization_id == current_admin.organization_id,
+            Holiday.holiday_date == payload.holiday_date,
+        )
+        .first()
+    )
+    if existing:
+        existing.reason = reason_clean
+        db.commit()
+        db.refresh(existing)
+        return HolidaySchema(
+            id=str(existing.id),
+            holiday_date=existing.holiday_date,
+            reason=existing.reason,
+            is_sunday=existing.holiday_date.weekday() == 6,
+        )
+
+    new_holiday = Holiday(
+        organization_id=current_admin.organization_id,
+        holiday_date=payload.holiday_date,
+        reason=reason_clean,
+        created_by=current_admin.id,
+    )
+    db.add(new_holiday)
+    db.commit()
+    db.refresh(new_holiday)
+    return HolidaySchema(
+        id=str(new_holiday.id),
+        holiday_date=new_holiday.holiday_date,
+        reason=new_holiday.reason,
+        is_sunday=new_holiday.holiday_date.weekday() == 6,
+    )
+
+
+@router.delete("/holidays/{holiday_id}", summary="Delete a custom public holiday")
+def delete_holiday(
+    holiday_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+):
+    holiday = (
+        db.query(Holiday)
+        .filter(
+            Holiday.id == holiday_id,
+            Holiday.organization_id == current_admin.organization_id,
+        )
+        .first()
+    )
+    if not holiday:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Holiday not found.")
+
+    db.delete(holiday)
+    db.commit()
+    return {"message": "Holiday removed."}
+
+
 @router.get("/reports/monthly.pdf", summary="Download monthly attendance PDF report")
 def download_monthly_report(
     year: Optional[int] = Query(None, description="Year (e.g. 2026)"),
@@ -487,3 +611,123 @@ def download_monthly_report(
             "Expires": "0",
         },
     )
+
+
+@router.get("/holidays", summary="List configured public holidays and Sundays")
+def list_holidays(
+    year: Optional[int] = Query(None, ge=2020, le=2100),
+    month: Optional[int] = Query(None, ge=1, le=12),
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+):
+    """
+    Returns all custom public holidays configured by Admin/Super Admin,
+    plus all Sundays for the requested year/month (defaults to current month).
+    """
+    today = get_current_kolkata_date()
+    target_year = year or today.year
+    target_month = month or today.month
+
+    custom_rows = (
+        db.query(Holiday)
+        .filter(Holiday.organization_id == current_admin.organization_id)
+        .order_by(Holiday.holiday_date.desc())
+        .all()
+    )
+    custom_holidays = [
+        {
+            "id": str(h.id),
+            "holiday_date": h.holiday_date.isoformat(),
+            "reason": h.reason,
+            "is_sunday": h.holiday_date.weekday() == 6,
+        }
+        for h in custom_rows
+    ]
+
+    # Compute all Sundays in target_year/target_month
+    _, days_in_month = calendar.monthrange(target_year, target_month)
+    sundays = []
+    for day_num in range(1, days_in_month + 1):
+        d = date(target_year, target_month, day_num)
+        if d.weekday() == 6:
+            sundays.append({
+                "id": f"sunday-{d.isoformat()}",
+                "holiday_date": d.isoformat(),
+                "reason": "Sunday (Weekly Off)",
+                "is_sunday": True,
+            })
+
+    return {
+        "year": target_year,
+        "month": target_month,
+        "holidays": custom_holidays,
+        "sundays": sundays,
+    }
+
+
+@router.post("/holidays", response_model=HolidaySchema, summary="Add or update a public holiday")
+def create_holiday(
+    payload: HolidayCreateRequest,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+):
+    reason_clean = payload.reason.strip()
+    if not reason_clean:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Holiday reason is required.")
+
+    existing = (
+        db.query(Holiday)
+        .filter(
+            Holiday.organization_id == current_admin.organization_id,
+            Holiday.holiday_date == payload.holiday_date,
+        )
+        .first()
+    )
+    if existing:
+        existing.reason = reason_clean
+        db.commit()
+        db.refresh(existing)
+        return HolidaySchema(
+            id=str(existing.id),
+            holiday_date=existing.holiday_date,
+            reason=existing.reason,
+            is_sunday=existing.holiday_date.weekday() == 6,
+        )
+
+    new_holiday = Holiday(
+        organization_id=current_admin.organization_id,
+        holiday_date=payload.holiday_date,
+        reason=reason_clean,
+        created_by=current_admin.id,
+    )
+    db.add(new_holiday)
+    db.commit()
+    db.refresh(new_holiday)
+    return HolidaySchema(
+        id=str(new_holiday.id),
+        holiday_date=new_holiday.holiday_date,
+        reason=new_holiday.reason,
+        is_sunday=new_holiday.holiday_date.weekday() == 6,
+    )
+
+
+@router.delete("/holidays/{holiday_id}", summary="Delete a custom public holiday")
+def delete_holiday(
+    holiday_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+):
+    holiday = (
+        db.query(Holiday)
+        .filter(
+            Holiday.id == holiday_id,
+            Holiday.organization_id == current_admin.organization_id,
+        )
+        .first()
+    )
+    if not holiday:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Holiday not found.")
+
+    db.delete(holiday)
+    db.commit()
+    return {"message": "Holiday removed."}

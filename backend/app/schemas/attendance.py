@@ -106,3 +106,15 @@ class MemberIrregularityActionRequest(BaseModel):
     event_date: date
     irregularity_type: str = Field(..., min_length=3, max_length=40)
     action: str = Field(..., pattern="^(REPORTED|IGNORED)$")
+
+
+class HolidayCreateRequest(BaseModel):
+    holiday_date: date
+    reason: str = Field(..., min_length=2, max_length=200, description="Occasion / reason for the holiday")
+
+
+class HolidaySchema(BaseModel):
+    id: str
+    holiday_date: date
+    reason: str
+    is_sunday: bool = False

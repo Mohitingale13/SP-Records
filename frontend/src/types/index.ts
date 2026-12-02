@@ -173,4 +173,18 @@ export interface IrregularitiesResponse {
   irregularities: IrregularityItem[];
 }
 
+export interface HolidayItem {
+  id: string;
+  holiday_date: string;
+  reason: string;
+  is_sunday: boolean;
+}
+
+export interface HolidaysResponse {
+  year: number;
+  month: number;
+  holidays: HolidayItem[];
+  sundays: HolidayItem[];
+}
+
 

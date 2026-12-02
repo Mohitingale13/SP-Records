@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.timezone import format_kolkata_time, get_current_kolkata_date
 from app.models.attendance import AttendanceEventType, AttendanceRecord
+from app.models.holiday import Holiday
 from app.models.irregularity_action import IrregularityAction, IrregularityActionStatus
 from app.models.role import Role, RoleName
 from app.models.user import User
@@ -157,6 +158,18 @@ class IrregularityService:
             (a.user_id, a.irregularity_id): a for a in action_query.all()
         }
 
+        # Fetch configured public holidays in range
+        holiday_rows = (
+            db.query(Holiday.holiday_date)
+            .filter(
+                Holiday.organization_id == organization_id,
+                Holiday.holiday_date >= start_date,
+                Holiday.holiday_date <= today,
+            )
+            .all()
+        )
+        holiday_dates = {row[0] for row in holiday_rows}
+
         candidate_dates = set(active_dates)
         for i in range(min(days, 7)):
             past_d = today - timedelta(days=i)
@@ -226,9 +239,9 @@ class IrregularityService:
 
                     irregularities.append(item)
 
-                # Case 1: Staff member has NO records on this active working day
+                # Case 1: Staff member has NO records on this active working day (skip Sundays & Holidays)
                 if len(punches) == 0:
-                    if is_past_day and date_records_exist:
+                    if is_past_day and date_records_exist and check_date.weekday() != 6 and check_date not in holiday_dates:
                         _append_item({
                             "id": f"{staff.id}_{check_date.isoformat()}_NOT_MARKED",
                             "date": check_date.isoformat(),

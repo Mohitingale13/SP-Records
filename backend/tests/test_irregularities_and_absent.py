@@ -286,3 +286,65 @@ def test_irregularities_expire_after_one_week(client: TestClient, db_session: Se
     assert old_date.isoformat() not in member_dates
 
 
+def test_holidays_crud_sundays_and_irregularity_skip(client: TestClient, db_session: Session):
+    staff_token1, staff_user1 = get_authenticated_staff(client, phone="+919876543360", name="Holiday Staff 1")
+    staff_token2, staff_user2 = get_authenticated_staff(client, phone="+919876543361", name="Holiday Staff 2")
+    admin_token = get_authenticated_admin(client, phone="+919876543362", name="Holiday Admin")
+
+    admin_obj = db_session.query(User).filter(User.phone_number == "+919876543362").first()
+    s1_uid = uuid.UUID(staff_user1["id"])
+    holiday_date = date.today() - timedelta(days=2)
+
+    # Staff 1 punched on holiday_date (e.g. half-day maintenance), Staff 2 did not
+    db_session.add(
+        AttendanceRecord(
+            user_id=s1_uid,
+            organization_id=admin_obj.organization_id,
+            event_type=AttendanceEventType.OFFICE_IN.value,
+            event_date=holiday_date,
+            scanned_at=datetime(holiday_date.year, holiday_date.month, holiday_date.day, 4, 0, tzinfo=timezone.utc),
+            verification_method="QR_GPS",
+            is_manually_corrected=False,
+        )
+    )
+    db_session.commit()
+
+    # Mark holiday_date as Public Holiday
+    create_res = client.post(
+        "/api/v1/admin/holidays",
+        json={"holiday_date": holiday_date.isoformat(), "reason": "Gramin Bank Foundation Day"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert create_res.status_code == 200
+    created = create_res.json()
+    assert created["reason"] == "Gramin Bank Foundation Day"
+
+    # List holidays & Sundays for the month
+    list_res = client.get(
+        f"/api/v1/admin/holidays?year={holiday_date.year}&month={holiday_date.month}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert list_res.status_code == 200
+    list_data = list_res.json()
+    assert any(h["id"] == created["id"] for h in list_data["holidays"])
+    assert len(list_data["sundays"]) >= 4
+    assert all(s["is_sunday"] is True for s in list_data["sundays"])
+
+    # Staff 2 must NOT be flagged as NOT_MARKED on holiday_date
+    irreg_res = client.get("/api/v1/admin/irregularities?days=7", headers={"Authorization": f"Bearer {admin_token}"})
+    assert irreg_res.status_code == 200
+    s2_not_marked = [
+        i for i in irreg_res.json()["irregularities"]
+        if i["user_id"] == staff_user2["id"] and i["date"] == holiday_date.isoformat() and i["type"] == "NOT_MARKED"
+    ]
+    assert len(s2_not_marked) == 0
+
+    # Delete the holiday
+    del_res = client.delete(
+        f"/api/v1/admin/holidays/{created['id']}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert del_res.status_code == 200
+
+
+

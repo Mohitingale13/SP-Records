@@ -11,6 +11,7 @@ import type {
   UserSummary,
   AuditLog,
   OfficeLocationConfig,
+  HolidayItem,
 } from "../../types";
 import {
   Shield,
@@ -34,6 +35,9 @@ import {
   Download,
   Printer,
   Maximize2,
+  Plus,
+  Trash2,
+  CalendarOff,
 } from "lucide-react";
 
 export const AdminDashboard: React.FC = () => {
@@ -92,6 +96,19 @@ export const AdminDashboard: React.FC = () => {
   const [isGeneratingPng, setIsGeneratingPng] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [staticOrgName, setStaticOrgName] = useState<string>("Shivam Patsanstha");
+
+  // Holidays & Sundays State (Admin & Super Admin)
+  const [holidayMonthFilter, setHolidayMonthFilter] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [customHolidays, setCustomHolidays] = useState<HolidayItem[]>([]);
+  const [monthSundays, setMonthSundays] = useState<HolidayItem[]>([]);
+  const [newHolidayDate, setNewHolidayDate] = useState("");
+  const [newHolidayReason, setNewHolidayReason] = useState("");
+  const [isSubmittingHoliday, setIsSubmittingHoliday] = useState(false);
+  const [holidayError, setHolidayError] = useState<string | null>(null);
+  const [holidaySuccess, setHolidaySuccess] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchStaticQr = async () => {
@@ -245,6 +262,68 @@ export const AdminDashboard: React.FC = () => {
   useEffect(() => {
     fetchOfficeLocation();
   }, [fetchOfficeLocation]);
+
+  const fetchHolidays = useCallback(async () => {
+    try {
+      const [yStr, mStr] = holidayMonthFilter.split("-");
+      const y = parseInt(yStr, 10);
+      const m = parseInt(mStr, 10);
+      const data = await adminAPI.getHolidays(y, m);
+      setCustomHolidays(data.holidays);
+      setMonthSundays(data.sundays);
+    } catch (err) {
+      console.error("Failed to fetch holidays:", err);
+    }
+  }, [holidayMonthFilter]);
+
+  useEffect(() => {
+    fetchHolidays();
+  }, [fetchHolidays]);
+
+  const handleAddHoliday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setHolidayError(null);
+    setHolidaySuccess(null);
+    if (!newHolidayDate || !newHolidayReason.trim()) {
+      setHolidayError(
+        isMarathi
+          ? "कृपया सुट्टीची तारीख आणि कारण प्रविष्ट करा."
+          : "Please select a date and enter the holiday reason."
+      );
+      return;
+    }
+    setIsSubmittingHoliday(true);
+    try {
+      await adminAPI.createHoliday({
+        holiday_date: newHolidayDate,
+        reason: newHolidayReason.trim(),
+      });
+      setNewHolidayDate("");
+      setNewHolidayReason("");
+      setHolidaySuccess(
+        isMarathi ? "सुट्टी यशस्वीरित्या नोंदवली गेली." : "Holiday added successfully."
+      );
+      await fetchHolidays();
+      setTimeout(() => setHolidaySuccess(null), 3500);
+    } catch (err: any) {
+      setHolidayError(err.response?.data?.detail || "Failed to add holiday.");
+    } finally {
+      setIsSubmittingHoliday(false);
+    }
+  };
+
+  const handleDeleteHoliday = async (holidayId: string) => {
+    try {
+      await adminAPI.deleteHoliday(holidayId);
+      setCustomHolidays((prev) => prev.filter((h) => h.id !== holidayId));
+      setHolidaySuccess(
+        isMarathi ? "सुट्टी काढून टाकली गेली." : "Holiday removed."
+      );
+      setTimeout(() => setHolidaySuccess(null), 3000);
+    } catch (err: any) {
+      setHolidayError(err.response?.data?.detail || "Failed to remove holiday.");
+    }
+  };
 
   // Real-time automatic background polling & focus refresh (every 20s)
   useEffect(() => {
@@ -694,6 +773,171 @@ export const AdminDashboard: React.FC = () => {
         >
           {isDownloadingPdf ? t.downloading : t.downloadPdf}
         </Button>
+      </GlassCard>
+
+      {/* Public Holidays & Sundays Section (Admin & Super Admin) */}
+      <GlassCard className="!p-4 space-y-3 border-teal-500/25">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-teal-500/15 text-teal-800">
+              <CalendarOff className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-brand-dark uppercase tracking-wider">
+                {isMarathi ? "सुट्ट्या व रविवार" : "Holidays & Sundays"}
+              </h3>
+              <p className="text-[11px] text-brand-muted">
+                {isMarathi
+                  ? "सार्वजनिक सुट्ट्या नोंदवा (सर्व रविवार आपोआप सुट्टी म्हणून दिसतात)"
+                  : "Mark public holidays by date & reason (all Sundays are shown as holidays)"}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {holidayError && (
+          <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-800 text-xs font-medium">
+            {holidayError}
+          </div>
+        )}
+        {holidaySuccess && (
+          <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 text-xs font-medium flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>{holidaySuccess}</span>
+          </div>
+        )}
+
+        {/* Add Holiday Form (Date + Reason) */}
+        <form onSubmit={handleAddHoliday} className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
+          <div className="sm:col-span-4">
+            <label className="text-[10px] font-bold text-brand-dark block mb-1">
+              {isMarathi ? "तारीख" : "Holiday Date"}
+            </label>
+            <input
+              type="date"
+              value={newHolidayDate}
+              onChange={(e) => setNewHolidayDate(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-white/75 border border-brand-dark/15 text-xs text-brand-dark font-medium"
+              required
+            />
+          </div>
+          <div className="sm:col-span-5">
+            <label className="text-[10px] font-bold text-brand-dark block mb-1">
+              {isMarathi ? "सुट्टीचे कारण" : "Holiday Reason"}
+            </label>
+            <input
+              type="text"
+              value={newHolidayReason}
+              onChange={(e) => setNewHolidayReason(e.target.value)}
+              placeholder={isMarathi ? "उदा. दिवाळी, गुढीपाडवा, प्रजासत्ताक दिन" : "e.g. Republic Day, Diwali, Gudi Padwa"}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-white/75 border border-brand-dark/15 text-xs text-brand-dark font-medium"
+              required
+            />
+          </div>
+          <div className="sm:col-span-3 flex items-end">
+            <Button
+              type="submit"
+              variant="primary"
+              isLoading={isSubmittingHoliday}
+              className="w-full !py-1.5 text-xs font-bold"
+              icon={<Plus className="w-3.5 h-3.5" />}
+            >
+              {isMarathi ? "सुट्टी जोडा" : "Add Holiday"}
+            </Button>
+          </div>
+        </form>
+
+        {/* Month Selector for Sundays & Combined Holiday List */}
+        <div className="pt-2 border-t border-brand-dark/10 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-brand-dark">
+              {isMarathi ? "नोंदवलेल्या सुट्ट्या व रविवार" : "Holiday List"}
+            </span>
+            <input
+              type="month"
+              value={holidayMonthFilter}
+              onChange={(e) => setHolidayMonthFilter(e.target.value)}
+              className="px-2 py-1 rounded-lg bg-white/75 border border-brand-dark/15 text-[11px] text-brand-dark font-semibold"
+              aria-label="Filter Sundays by month"
+            />
+          </div>
+
+          <div className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
+            {(() => {
+              // Merge custom public holidays + selected month's Sundays (deduped by date)
+              const customByDate = new Map(customHolidays.map((h) => [h.holiday_date, h]));
+              const merged: HolidayItem[] = [...customHolidays];
+              for (const sun of monthSundays) {
+                if (!customByDate.has(sun.holiday_date)) {
+                  merged.push(sun);
+                }
+              }
+              merged.sort((a, b) => b.holiday_date.localeCompare(a.holiday_date));
+
+              if (merged.length === 0) {
+                return (
+                  <p className="text-xs text-brand-muted text-center py-3">
+                    {isMarathi ? "कोणतीही सुट्टी नाही." : "No holidays found."}
+                  </p>
+                );
+              }
+
+              return merged.map((h) => {
+                const formattedDate = new Date(`${h.holiday_date}T00:00:00`).toLocaleDateString(
+                  isMarathi ? "mr-IN" : "en-IN",
+                  { weekday: "short", day: "numeric", month: "short", year: "numeric" }
+                );
+                const isCustom = !h.id.startsWith("sunday-");
+
+                return (
+                  <div
+                    key={h.id}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                      isCustom
+                        ? "bg-teal-500/10 border-teal-500/25"
+                        : "bg-white/60 border-white/80"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-bold text-brand-dark">{formattedDate}</span>
+                        {h.is_sunday && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/20 text-amber-900">
+                            {isMarathi ? "रविवार" : "Sunday"}
+                          </span>
+                        )}
+                        {isCustom && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-teal-600/15 text-teal-900">
+                            {isMarathi ? "सार्वजनिक सुट्टी" : "Public Holiday"}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] font-medium text-brand-muted truncate mt-0.5">
+                        {h.is_sunday && !isCustom
+                          ? isMarathi
+                            ? "रविवार (साप्ताहिक सुट्टी)"
+                            : "Sunday (Weekly Off)"
+                          : h.reason}
+                      </p>
+                    </div>
+
+                    {isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteHoliday(h.id)}
+                        className="p-1.5 rounded-lg text-rose-700 hover:bg-rose-500/15 transition-colors shrink-0"
+                        title={isMarathi ? "सुट्टी काढा" : "Remove holiday"}
+                        aria-label="Remove holiday"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        </div>
       </GlassCard>
 
       {/* Super Admin Role Management Section */}

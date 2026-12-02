@@ -11,6 +11,8 @@ import type {
   OfflineSyncItemPayload,
   OfflineSyncResponse,
   IrregularitiesResponse,
+  HolidayItem,
+  HolidaysResponse,
 } from "../types";
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || "").trim();
@@ -255,6 +257,24 @@ export const adminAPI = {
     reason: string;
   }): Promise<OfficeLocationConfig> => {
     const res = await apiClient.patch<OfficeLocationConfig>("/admin/office-location", data);
+    return res.data;
+  },
+
+  getHolidays: async (year?: number, month?: number): Promise<HolidaysResponse> => {
+    const params: Record<string, number> = {};
+    if (year) params.year = year;
+    if (month) params.month = month;
+    const res = await apiClient.get<HolidaysResponse>("/admin/holidays", { params });
+    return res.data;
+  },
+
+  createHoliday: async (data: { holiday_date: string; reason: string }): Promise<HolidayItem> => {
+    const res = await apiClient.post<HolidayItem>("/admin/holidays", data);
+    return res.data;
+  },
+
+  deleteHoliday: async (holidayId: string): Promise<{ message: string }> => {
+    const res = await apiClient.delete<{ message: string }>(`/admin/holidays/${holidayId}`);
     return res.data;
   },
 };

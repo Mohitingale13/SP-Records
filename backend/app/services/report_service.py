@@ -446,8 +446,31 @@ class ReportService:
             ]
         ]
 
+        # Query configured holidays in period & compute all Sundays in [start_date, end_date]
+        holiday_rows = (
+            db.query(Holiday)
+            .filter(
+                Holiday.holiday_date >= start_date,
+                Holiday.holiday_date <= end_date,
+            )
+            .all()
+        )
+        holiday_map: Dict[date, str] = {h.holiday_date: h.reason for h in holiday_rows}
+
+        sunday_dates = set()
+        cur_d = start_date
+        while cur_d <= end_date:
+            if cur_d.weekday() == 6:
+                sunday_dates.add(cur_d)
+            cur_d += timedelta(days=1)
+
+        # Include dates with records PLUS all Sundays and configured public holidays in period
+        distinct_dates = sorted(
+            list(set(r.event_date for r in records) | set(holiday_map.keys()) | sunday_dates)
+        )
+
         date_header_indices = []
-        if not records:
+        if not distinct_dates:
             table_rows.append([
                 Paragraph(f"<i>{L['no_records']}</i>", cell_style),
                 Paragraph("—", cell_center),
@@ -458,28 +481,40 @@ class ReportService:
                 Paragraph("—", cell_center),
             ])
         else:
-            # Query configured holidays in period
-            holiday_rows = (
-                db.query(Holiday.holiday_date)
-                .filter(
-                    Holiday.holiday_date >= start_date,
-                    Holiday.holiday_date <= end_date,
-                )
-                .all()
-            )
-            holiday_dates = {row[0] for row in holiday_rows}
-
-            # Collect unique dates that have attendance records, sorted ascending
-            distinct_dates = sorted(list(set(r.event_date for r in records)))
-
             for event_date in distinct_dates:
                 date_row_idx = len(table_rows)
                 date_header_indices.append(date_row_idx)
-                formatted_dt = format_report_date(event_date, is_marathi)
+                base_dt = format_report_date(event_date, is_marathi)
+                is_holiday_day = event_date in holiday_map or event_date in sunday_dates
+
+                if event_date in holiday_map:
+                    reason_txt = fix_devanagari_i_matra(holiday_map[event_date]) if is_marathi else holiday_map[event_date]
+                    header_label = f"<b>📅 {base_dt}  —  {L['status_holiday']}: {reason_txt}</b>"
+                elif event_date in sunday_dates:
+                    sun_txt = fix_devanagari_i_matra("रविवार (साप्ताहिक सुट्टी)") if is_marathi else "Sunday (Weekly Off)"
+                    header_label = f"<b>📅 {base_dt}  —  {L['status_holiday']}: {sun_txt}</b>"
+                else:
+                    header_label = f"<b>📅 {base_dt}</b>"
+
                 table_rows.append([
-                    Paragraph(f"<b>📅 {formatted_dt}</b>", date_header_style),
+                    Paragraph(header_label, date_header_style),
                     "", "", "", "", "", ""
                 ])
+
+                has_any_punch = any((u.id, event_date) in day_user_events for u in staff_users)
+                if is_holiday_day and not has_any_punch:
+                    all_staff_lbl = fix_devanagari_i_matra("सर्व कर्मचारी (कार्यालय बंद)") if is_marathi else "All Staff (Office Closed)"
+                    holiday_badge = f"<font color='#0F766E'><b>{L['status_holiday']}</b></font>"
+                    table_rows.append([
+                        Paragraph(f"<i>{all_staff_lbl}</i>", cell_bold),
+                        Paragraph("—", cell_center),
+                        Paragraph("—", cell_center),
+                        Paragraph("—", cell_center),
+                        Paragraph("—", cell_center),
+                        Paragraph(holiday_badge, cell_center),
+                        Paragraph("—", cell_center_bold),
+                    ])
+                    continue
 
                 for user in staff_users:
                     user_id = user.id
@@ -528,8 +563,8 @@ class ReportService:
                             Paragraph(hours_str, cell_center_bold),
                         ])
                     else:
-                        if event_date.weekday() == 6 or event_date in holiday_dates:
-                            status_str = f"<font color='#64748B'><b>{L['status_holiday']}</b></font>"
+                        if event_date.weekday() == 6 or event_date in holiday_map:
+                            status_str = f"<font color='#0F766E'><b>{L['status_holiday']}</b></font>"
                         else:
                             # Employee was not present for the whole day -> display Absent
                             status_str = f"<font color='#DC2626'><b>{L['status_absent']}</b></font>"

@@ -347,4 +347,32 @@ def test_holidays_crud_sundays_and_irregularity_skip(client: TestClient, db_sess
     assert del_res.status_code == 200
 
 
+def test_pdf_renders_sundays_and_custom_holidays(client: TestClient, db_session: Session):
+    import pymupdf
+
+    admin_token = get_authenticated_admin(client, phone="+919876543370", name="PDF Holiday Admin")
+    monday = date(2026, 11, 23)  # Monday
+    sunday = date(2026, 11, 29)  # Sunday in same week
+    custom_holiday = date(2026, 11, 26)  # Thursday in same week
+
+    create_res = client.post(
+        "/api/v1/admin/holidays",
+        json={"holiday_date": custom_holiday.isoformat(), "reason": "Founders Day"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert create_res.status_code == 200
+
+    pdf_res = client.get(
+        f"/api/v1/admin/reports/weekly.pdf?start_date={monday.isoformat()}&lang=en",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert pdf_res.status_code == 200
+
+    doc = pymupdf.open(stream=pdf_res.content, filetype="pdf")
+    full_text = "\n".join(page.get_text() for page in doc)
+    assert "Sunday (Weekly Off)" in full_text
+    assert "Founders Day" in full_text
+    assert "Holiday" in full_text
+
+
 
